@@ -1,13 +1,13 @@
 
-name: Unpack StockPilot AI Source
+name: Unpack StockPilot AI
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'StockPilot_AI_GitHub_Upload_v0.2.zip'
     branches:
       - main
+    paths:
+      - 'StockPilot_AI_GitHub_Upload_v0.2.zip'
 
 permissions:
   contents: write
@@ -19,33 +19,58 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          token: ${{ github.token }}
 
-      - name: Setup Git
+      - name: Configure Git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Check ZIP file
+      - name: Check uploaded ZIP
         run: |
           if [ ! -f "StockPilot_AI_GitHub_Upload_v0.2.zip" ]; then
-            echo "ZIP file not found!"
+            echo "ERROR: StockPilot ZIP not found!"
             exit 1
           fi
 
-      - name: Extract StockPilot AI
+      - name: Extract ZIP
         run: |
-          mkdir -p /tmp/stockpilot
-          unzip -o StockPilot_AI_GitHub_Upload_v0.2.zip -d /tmp/stockpilot
+          mkdir -p /tmp/stockpilot_extract
 
-          if [ -d "/tmp/stockpilot/StockPilot_AI" ]; then
-            cp -a /tmp/stockpilot/StockPilot_AI/. .
-          else
-            cp -a /tmp/stockpilot/. .
+          unzip -o StockPilot_AI_GitHub_Upload_v0.2.zip \
+            -d /tmp/stockpilot_extract
+
+          echo "Searching for Flutter project..."
+
+          PROJECT_FILE=$(find /tmp/stockpilot_extract \
+            -name pubspec.yaml | head -n 1)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: pubspec.yaml not found in ZIP!"
+            find /tmp/stockpilot_extract -maxdepth 4 -type f
+            exit 1
           fi
 
-      - name: Remove uploaded ZIP
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          echo "Flutter project found: $PROJECT_DIR"
+
+          rsync -a \
+            --exclude='.github/workflows/***' \
+            "$PROJECT_DIR/" ./
+
+      - name: Verify Flutter project
+        run: |
+          echo "Checking extracted files..."
+
+          test -f pubspec.yaml
+          test -f lib/main.dart
+
+          echo "Flutter project successfully extracted!"
+
+          ls -la
+          ls -la lib/
+
+      - name: Remove ZIP
         run: |
           rm -f StockPilot_AI_GitHub_Upload_v0.2.zip
 
@@ -54,8 +79,12 @@ jobs:
           git add -A -- . ':!.github/workflows/*'
 
           if git diff --cached --quiet; then
-            echo "No source changes detected."
+            echo "No changes to commit."
           else
-            git commit -m "Extract StockPilot AI source from uploaded ZIP"
+            git commit -m "Extract StockPilot AI Flutter source"
             git push origin HEAD:main
           fi
+
+      - name: Extraction completed
+        run: |
+          echo "StockPilot AI source extraction completed!"
