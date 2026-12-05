@@ -1,0 +1,74 @@
+name: Unpack and Build StockPilot AI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'StockPilot_AI_GitHub_Upload_v0.2.zip'
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unpack StockPilot source into repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE='StockPilot_AI_GitHub_Upload_v0.2.zip'
+          test -f "$ARCHIVE" || { echo "Missing $ARCHIVE"; exit 1; }
+          mkdir -p /tmp/stockpilot-unpack
+          unzip -q "$ARCHIVE" -d /tmp/stockpilot-unpack
+          PROJECT_DIR="$(find /tmp/stockpilot-unpack -name pubspec.yaml -printf '%h\n' | head -n 1)"
+          test -n "$PROJECT_DIR" || { echo 'pubspec.yaml not found in ZIP'; exit 1; }
+          rsync -a --exclude='.git/' "$PROJECT_DIR/" ./
+          rm -f "$ARCHIVE"
+
+      - name: Commit extracted source files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract StockPilot AI source from uploaded ZIP"
+            git push
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Flutter project
+        run: flutter analyze
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stockpilot-ai-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
