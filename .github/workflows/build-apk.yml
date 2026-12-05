@@ -15,30 +15,36 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Locate Flutter project
-        id: project
+      - name: Extract Flutter Project
+        id: extract
         run: |
-          echo "Searching for pubspec.yaml..."
+          ZIP="StockPilot_AI_GitHub_Upload_v0.2.zip"
 
-          PROJECT_FILE=$(find . -name pubspec.yaml \
-            -not -path './.git/*' \
-            -not -path './.pub-cache/*' \
-            | head -n 1)
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: ZIP file not found!"
+            ls -la
+            exit 1
+          fi
+
+          mkdir -p source
+
+          unzip -o "$ZIP" -d source
+
+          PROJECT_FILE=$(find source -name pubspec.yaml | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: pubspec.yaml not found!"
-            echo "Repository files:"
-            find . -maxdepth 4 -type f | sort
+            echo "ERROR: pubspec.yaml missing inside ZIP!"
+            find source -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
 
-          echo "Flutter project found: $PROJECT_DIR"
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Flutter project: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -52,21 +58,21 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Flutter version
+      - name: Flutter Version
         run: flutter --version
 
-      - name: Install dependencies
-        working-directory: ${{ steps.project.outputs.dir }}
+      - name: Install Dependencies
+        working-directory: ${{ steps.extract.outputs.project_dir }}
         run: flutter pub get
 
       - name: Build Release APK
-        working-directory: ${{ steps.project.outputs.dir }}
+        working-directory: ${{ steps.extract.outputs.project_dir }}
         run: flutter build apk --release
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: StockPilot-AI-APK
-          path: ${{ steps.project.outputs.dir }}/build/app/outputs/flutter-apk/app-release.apk
+          path: ${{ steps.extract.outputs.project_dir }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
